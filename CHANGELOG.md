@@ -3,6 +3,17 @@
 All notable changes to swarmy. Versions follow [Semantic Versioning](https://semver.org/); the
 release workflow takes a release's notes from its section here.
 
+## v0.2.9-blackms.1
+
+A build of the blackms fork: v0.2.8 and one fix that is proposed upstream. Linux only.
+
+- Fixed: agents that had finished showed as stalled, from 20 minutes after their last line until
+  a day later. Two kinds were caught. A subagent whose last line the dashboard read in the
+  second before Claude Code marked it finished stayed "at work" for good, about one subagent in
+  seven. And every agent of a workflow run, which Claude Code never marks finished on its own:
+  the end of the run now finishes them. Agents already caught are put right on the next refresh
+  while their transcripts are still on disk.
+
 ## v0.2.8
 
 BURN moves with the clock; the HISTORY heat map reads by weekday.
