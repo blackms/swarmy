@@ -1838,7 +1838,7 @@ dependencies = [
 
 [[package]]
 name = "swarmy"
-version = "0.2.9-blackms.1"
+version = "0.2.9-blackms.2"
 dependencies = [
  "anyhow",
  "chrono",
