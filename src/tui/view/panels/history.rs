@@ -287,7 +287,12 @@ mod tests {
             let rows: Vec<String> = (0..h).map(|y| row(&buf, y)).collect();
             let strips: Vec<&String> = ["Mon ", "Tue ", "Sun "]
                 .iter()
-                .map(|d| rows.iter().find(|r| r.contains(d)).expect(d))
+                // The header names today's weekday too ("Sun 29 Nov"), without heat cells.
+                .map(|d| {
+                    rows.iter()
+                        .find(|r| r.contains(d) && r.contains(HEAT_CELL))
+                        .expect(d)
+                })
                 .collect();
             let cw = ((w as usize - 2 - 4) / 24).max(1);
             for r in strips {
