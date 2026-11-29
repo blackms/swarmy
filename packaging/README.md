@@ -118,33 +118,24 @@ To publish a formula by hand (or for the first release, before the secret exists
 
 ## macOS signing and notarization (optional)
 
-The macOS binary is unsigned for now. A file downloaded with a browser carries the quarantine
-attribute and Gatekeeper refuses to run an unsigned one; users either remove the attribute once:
-
-```sh
-xattr -d com.apple.quarantine ./swarmy
-```
-
-or install with Homebrew, which does not quarantine formulae (and `curl` downloads are not
-quarantined either).
-
 When these repository secrets exist, the `macos` job signs the universal binary with the
-Developer ID certificate and the hardened runtime, and sends it to Apple's notary service (a
-bare binary cannot be stapled; Gatekeeper looks the ticket up online). Without them both steps
-are skipped.
+Developer ID certificate and the hardened runtime, has Apple's notary service check it, and fails
+unless Apple accepts it (a bare binary cannot be stapled; Gatekeeper looks the ticket up online).
+Without them both steps are skipped, and a binary downloaded with a browser must be released from
+quarantine by hand (`xattr -d com.apple.quarantine ./swarmy`).
 
 | Secret | What |
 |---|---|
 | `APPLE_CERTIFICATE_P12` | the *Developer ID Application* certificate with its private key, exported as `.p12` and base64-encoded: `base64 -i cert.p12 \| pbcopy` |
 | `APPLE_CERTIFICATE_PASSWORD` | the password chosen when exporting the `.p12` |
 | `APPLE_DEVELOPER_ID` | the signing identity, as `security find-identity -v -p codesigning` prints it: `Developer ID Application: <Name> (<TEAMID>)` |
-| `APPLE_TEAM_ID` | the 10-character team ID (developer.apple.com → Membership) |
-| `APPLE_NOTARY_APPLE_ID` | the Apple ID email of the developer account (notarization runs only when this is set too) |
-| `APPLE_NOTARY_PASSWORD` | an app-specific password for that Apple ID (appleid.apple.com → Sign-In and Security → App-Specific Passwords) |
+| `APPLE_NOTARY_KEY_P8` | an App Store Connect API key, the `.p8` file's text (App Store Connect → Users and Access → Integrations → Team Keys, role Developer); notarization runs only when this is set too |
+| `APPLE_NOTARY_KEY_ID` | that key's ID |
+| `APPLE_NOTARY_ISSUER_ID` | the issuer ID shown above the team keys |
 
 Getting the certificate: join the Apple Developer Program; in Xcode → Settings → Accounts →
 Manage Certificates add a *Developer ID Application* certificate (or create one at
 developer.apple.com → Certificates with a CSR from Keychain Access); in Keychain Access export
 it with its private key as `.p12`. Add the secrets under Settings → Secrets and variables →
 Actions. Check a signed download with `codesign --verify --strict --verbose=2 swarmy` and
-`spctl --assess --type execute --verbose swarmy`.
+`codesign --check-notarization -R=notarized --verify swarmy`.

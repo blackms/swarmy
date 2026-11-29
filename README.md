@@ -147,9 +147,8 @@ sudo dnf install ./swarmy-0.2.8-1.x86_64.rpm      # Fedora, RHEL, openSUSE
 brew install koorchik/tap/swarmy
 ```
 
-or from the archive `swarmy-<v>-universal-apple-darwin.tar.gz`. The binary is not signed yet: a
-download from the browser is quarantined, so clear that once with
-`xattr -d com.apple.quarantine swarmy`. Homebrew and `curl` downloads are not quarantined.
+or from the archive `swarmy-<v>-universal-apple-darwin.tar.gz`. Since 0.2.9 the
+binary is signed with a Developer ID and notarized by Apple.
 
 **Windows**: unpack `swarmy-<v>-x86_64-pc-windows-msvc.zip` and put `swarmy.exe` on your `PATH`.
 

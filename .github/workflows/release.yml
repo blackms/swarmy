@@ -113,7 +113,7 @@ jobs:
         name: Signing secrets present?
         env:
           P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
-          NOTARY: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          NOTARY: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
         run: |
           if [ -n "$P12" ]; then echo "sign=true" >> "$GITHUB_OUTPUT"; else
             echo "sign=false" >> "$GITHUB_OUTPUT"
@@ -146,15 +146,27 @@ jobs:
       - name: Notarize
         if: steps.secrets.outputs.notarize == 'true'
         env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
-          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           # A bare binary cannot be stapled: Gatekeeper fetches the ticket online.
-          ditto -c -k target/universal-apple-darwin/release/swarmy "$RUNNER_TEMP/swarmy-notarize.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/swarmy-notarize.zip" --wait \
-            --apple-id "$APPLE_NOTARY_APPLE_ID" --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_NOTARY_PASSWORD"
+          bin=target/universal-apple-darwin/release/swarmy
+          key="$RUNNER_TEMP/notary.p8"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$APPLE_NOTARY_KEY_P8" > "$key"
+          auth=(--key "$key" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID")
+          ditto -c -k "$bin" "$RUNNER_TEMP/swarmy-notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/swarmy-notarize.zip" "${auth[@]}" \
+            --wait --output-format json > "$RUNNER_TEMP/notary.json"
+          # Not left to the exit code: anything but "Accepted" fails the release, with Apple's log.
+          status=$(plutil -extract status raw -o - "$RUNNER_TEMP/notary.json")
+          if [ "$status" != Accepted ]; then
+            echo "::error::notarization ended as \"$status\""
+            xcrun notarytool log "$(plutil -extract id raw -o - "$RUNNER_TEMP/notary.json")" "${auth[@]}"
+            exit 1
+          fi
+          codesign --verify --strict --check-notarization -R=notarized --verbose=2 "$bin"
       - run: |
           tools/dist.sh docs target/universal-apple-darwin/release/swarmy
           tools/dist.sh archive universal-apple-darwin target/universal-apple-darwin/release/swarmy
