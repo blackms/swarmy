@@ -3,6 +3,25 @@
 All notable changes to swarmy. Versions follow [Semantic Versioning](https://semver.org/); the
 release workflow takes a release's notes from its section here.
 
+## v0.2.10
+
+More ways to install.
+
+- Added: `install.sh`, one line for Linux and macOS
+  (`curl -fsSL https://raw.githubusercontent.com/koorchik/swarmy/main/install.sh | sh`): the
+  archive for the machine, checked against `SHA256SUMS`, into `~/.local/bin`.
+- Added: crates.io (`cargo install swarmy`) and `cargo binstall swarmy`, which takes the release
+  archive instead of building.
+- Added: a Nix flake (`nix run github:koorchik/swarmy`), with the man page and completions.
+
+## v0.2.9
+
+The macOS binary is signed and notarized.
+
+- Changed: the macOS binary is signed with a Developer ID, has the hardened runtime and is
+  notarized by Apple, so macOS no longer refuses a copy downloaded with a browser and
+  `xattr -d com.apple.quarantine` is not needed.
+
 ## v0.2.8
 
 BURN moves with the clock; the HISTORY heat map reads by weekday.

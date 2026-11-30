@@ -20,8 +20,12 @@ both licences, `man/swarmy.1` and `completions/` (bash, zsh, fish, PowerShell, e
 `swarmy man` and `swarmy completions <shell>`. `SHA256SUMS` covers every file. The release notes
 are the `## v<version>` section of `CHANGELOG.md`, or the tag's message when there is none.
 
-There is no other channel: no distribution repositories, PPAs or Windows package managers. The
-`.deb` and `.rpm` files are for installing by hand:
+Other channels: the Homebrew tap and crates.io (`cargo install`, `cargo binstall`), both below;
+`install.sh` (picks the archive, checks `SHA256SUMS`, into `~/.local/bin`); the Nix flake
+(`flake.nix`, built from the checkout with nixpkgs' SQLite: `--no-default-features`; `nix flake
+update` refreshes `flake.lock` now and then); mise, ubi and eget find the archives by their names
+on their own. No distribution repositories, PPAs or Windows package managers yet. The `.deb` and
+`.rpm` files are for installing by hand:
 
 ```sh
 sudo apt install ./swarmy_<version>-1_amd64.deb    # sudo apt remove swarmy
@@ -116,35 +120,45 @@ To publish a formula by hand (or for the first release, before the secret exists
 `dist/packaging/swarmy.rb` to the tap as `Formula/swarmy.rb`. Check it with
 `brew install --build-from-source koorchik/tap/swarmy && brew test swarmy && brew audit --strict swarmy`.
 
+## crates.io (optional)
+
+`cargo install swarmy` builds the crate from crates.io; `cargo binstall swarmy` downloads the
+release archive for the machine instead (`[package.metadata.binstall]` in `Cargo.toml` maps each
+target to its archive; Linux falls back to the musl builds, both macOS targets take the universal
+archive). The `crates` job publishes the tagged version after the GitHub Release, so the archives
+exist when the crate appears; without the secret it is skipped. A published version can never be
+replaced, only yanked (`cargo yank --version X`), and what `include` in `Cargo.toml` lists is
+public for good: check `cargo package --list` before the first publish.
+
+One-time setup:
+
+1. On crates.io (sign in with GitHub), Account Settings → API Tokens: a token with the scopes
+   *publish-new* and *publish-update*, crate pattern `swarmy`, and an expiry you will remember.
+2. `gh secret set CARGO_REGISTRY_TOKEN --repo koorchik/swarmy` and paste the token.
+
+The next tag then publishes the crate, the first version included. By hand instead:
+`cargo publish --dry-run`, then `cargo login` and `cargo publish` from the tagged commit.
+
 ## macOS signing and notarization (optional)
 
-The macOS binary is unsigned for now. A file downloaded with a browser carries the quarantine
-attribute and Gatekeeper refuses to run an unsigned one; users either remove the attribute once:
-
-```sh
-xattr -d com.apple.quarantine ./swarmy
-```
-
-or install with Homebrew, which does not quarantine formulae (and `curl` downloads are not
-quarantined either).
-
 When these repository secrets exist, the `macos` job signs the universal binary with the
-Developer ID certificate and the hardened runtime, and sends it to Apple's notary service (a
-bare binary cannot be stapled; Gatekeeper looks the ticket up online). Without them both steps
-are skipped.
+Developer ID certificate and the hardened runtime, has Apple's notary service check it, and fails
+unless Apple accepts it (a bare binary cannot be stapled; Gatekeeper looks the ticket up online).
+Without them both steps are skipped, and a binary downloaded with a browser must be released from
+quarantine by hand (`xattr -d com.apple.quarantine ./swarmy`).
 
 | Secret | What |
 |---|---|
 | `APPLE_CERTIFICATE_P12` | the *Developer ID Application* certificate with its private key, exported as `.p12` and base64-encoded: `base64 -i cert.p12 \| pbcopy` |
 | `APPLE_CERTIFICATE_PASSWORD` | the password chosen when exporting the `.p12` |
 | `APPLE_DEVELOPER_ID` | the signing identity, as `security find-identity -v -p codesigning` prints it: `Developer ID Application: <Name> (<TEAMID>)` |
-| `APPLE_TEAM_ID` | the 10-character team ID (developer.apple.com → Membership) |
-| `APPLE_NOTARY_APPLE_ID` | the Apple ID email of the developer account (notarization runs only when this is set too) |
-| `APPLE_NOTARY_PASSWORD` | an app-specific password for that Apple ID (appleid.apple.com → Sign-In and Security → App-Specific Passwords) |
+| `APPLE_NOTARY_KEY_P8` | an App Store Connect API key, the `.p8` file's text (App Store Connect → Users and Access → Integrations → Team Keys, role Developer); notarization runs only when this is set too |
+| `APPLE_NOTARY_KEY_ID` | that key's ID |
+| `APPLE_NOTARY_ISSUER_ID` | the issuer ID shown above the team keys |
 
 Getting the certificate: join the Apple Developer Program; in Xcode → Settings → Accounts →
 Manage Certificates add a *Developer ID Application* certificate (or create one at
 developer.apple.com → Certificates with a CSR from Keychain Access); in Keychain Access export
 it with its private key as `.p12`. Add the secrets under Settings → Secrets and variables →
 Actions. Check a signed download with `codesign --verify --strict --verbose=2 swarmy` and
-`spctl --assess --type execute --verbose swarmy`.
+`codesign --check-notarization -R=notarized --verify swarmy`.

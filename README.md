@@ -28,6 +28,15 @@ worktrees) and put swarmy in a spare terminal next to them.
   <img src="docs/img/boot.gif" width="812" alt="swarmy starting up: the swarm assembles into the dashboard">
 </p>
 
+```sh
+curl -fsSL https://raw.githubusercontent.com/koorchik/swarmy/main/install.sh | sh   # Linux, macOS
+swarmy demo     # try it on a made-up world, no agents or accounts needed
+```
+
+Or `brew install koorchik/tap/swarmy`, `cargo binstall swarmy`, `nix run github:koorchik/swarmy`,
+`mise use -g github:koorchik/swarmy`, packages for Debian and Fedora, a Windows zip: see
+[Quick start](#quick-start).
+
 ## What you get
 
 - **Every agent of every session, live.** One tree across all your Claude Code config dirs: what
@@ -117,10 +126,19 @@ kitty, WezTerm, iTerm2 and Warp panes; herdr's own panes are not among them yet.
 Every [release](https://github.com/koorchik/swarmy/releases/latest) has one static binary per
 platform, with the man page and shell completions. `SHA256SUMS` covers every file.
 
-**Linux** (any distribution, x86_64 or ARM):
+**One line, Linux or macOS**: the script picks the archive for your machine, checks it against
+`SHA256SUMS` and puts the binary in `~/.local/bin` (no sudo, no profile edits; read it first:
+[`install.sh`](install.sh)). `SWARMY_VERSION=0.2.10` pins a version, `SWARMY_INSTALL_DIR` changes
+the directory.
 
 ```sh
-V=0.2.8 T=x86_64-unknown-linux-musl     # other targets in the table below
+curl -fsSL https://raw.githubusercontent.com/koorchik/swarmy/main/install.sh | sh
+```
+
+**Linux by hand** (any distribution, x86_64 or ARM):
+
+```sh
+V=0.2.10 T=x86_64-unknown-linux-musl     # other targets in the table below
 curl -fLO https://github.com/koorchik/swarmy/releases/download/v$V/swarmy-$V-$T.tar.gz
 tar xzf swarmy-$V-$T.tar.gz && install -m 755 swarmy-$V-$T/swarmy ~/.local/bin/
 ```
@@ -137,8 +155,8 @@ new. The `.deb` and `.rpm` packages wrap the same binary and are installed by ha
 `armhf` `.deb` carries the ARMv6 build, which runs on every 32-bit Raspberry Pi):
 
 ```sh
-sudo apt install ./swarmy_0.2.8-1_amd64.deb       # Debian, Ubuntu, Raspberry Pi OS
-sudo dnf install ./swarmy-0.2.8-1.x86_64.rpm      # Fedora, RHEL, openSUSE
+sudo apt install ./swarmy_0.2.10-1_amd64.deb       # Debian, Ubuntu, Raspberry Pi OS
+sudo dnf install ./swarmy-0.2.10-1.x86_64.rpm      # Fedora, RHEL, openSUSE
 ```
 
 **macOS** (one universal binary for Apple silicon and Intel), with Homebrew:
@@ -147,16 +165,33 @@ sudo dnf install ./swarmy-0.2.8-1.x86_64.rpm      # Fedora, RHEL, openSUSE
 brew install koorchik/tap/swarmy
 ```
 
-or from the archive `swarmy-<v>-universal-apple-darwin.tar.gz`. The binary is not signed yet: a
-download from the browser is quarantined, so clear that once with
-`xattr -d com.apple.quarantine swarmy`. Homebrew and `curl` downloads are not quarantined.
+or from the archive `swarmy-<v>-universal-apple-darwin.tar.gz`. Since 0.2.9 the
+binary is signed with a Developer ID and notarized by Apple.
 
 **Windows**: unpack `swarmy-<v>-x86_64-pc-windows-msvc.zip` and put `swarmy.exe` on your `PATH`.
 
-**From source** (a recent stable Rust and a C compiler):
+**With cargo**: `cargo binstall` takes the release binary for your machine, `cargo install`
+builds it (a recent stable Rust and a C compiler):
 
 ```sh
-cargo install --locked --git https://github.com/koorchik/swarmy
+cargo binstall swarmy
+cargo install --locked swarmy
+cargo install --locked --git https://github.com/koorchik/swarmy    # the latest main
+```
+
+**Nix** (flakes; builds from source with nixpkgs' Rust and SQLite, man page and completions
+included):
+
+```sh
+nix run github:koorchik/swarmy -- demo
+nix profile install github:koorchik/swarmy
+```
+
+**mise** (or [ubi](https://github.com/houseabsolute/ubi), [eget](https://github.com/zyedidia/eget)
+and other tools that install a binary straight from GitHub Releases):
+
+```sh
+mise use -g github:koorchik/swarmy
 ```
 
 **From source without Rust** (Docker): the static Linux binaries, archives and packages land in

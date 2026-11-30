@@ -1,6 +1,6 @@
 [package]
 name = "swarmy"
-version = "0.2.8"
+version = "0.2.10"
 edition = "2024"
 authors = ["Viktor Turskyi"]
 description = "Real-time analytics dashboard for coding agents (Claude Code, Antigravity, Codex): live swarm, history, API-equivalent spend, weekly limits, and a vault for OAuth logins"
@@ -12,6 +12,25 @@ keywords = ["claude", "agents", "tui", "monitoring", "usage"]
 categories = ["command-line-utilities", "development-tools"]
 # What a crates.io package would carry (the README media and the tools stay in the repository).
 include = ["/src", "/tests", "/Cargo.toml", "/Cargo.lock", "/clippy.toml", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+
+# `cargo binstall swarmy` takes the release archives of tools/dist.sh instead of building
+# (swarmy-<v>-<target>/swarmy inside). Linux has musl builds only: binstall falls back from the
+# gnu target to musl by itself. macOS has one universal archive for both architectures.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ version }-{ target }{ archive-suffix }"
+bin-dir = "{ name }-{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ version }-universal-apple-darwin{ archive-suffix }"
+bin-dir = "{ name }-{ version }-universal-apple-darwin/{ bin }{ binary-ext }"
+
+[package.metadata.binstall.overrides.x86_64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ version }-universal-apple-darwin{ archive-suffix }"
+bin-dir = "{ name }-{ version }-universal-apple-darwin/{ bin }{ binary-ext }"
 
 # Enforced by `tools/check.sh` (clippy runs with -D warnings). Rules too costly to switch on at
 # once are held by the ratchets in tests/architecture.rs instead: their counts may only fall.

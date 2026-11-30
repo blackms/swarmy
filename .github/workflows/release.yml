@@ -4,7 +4,8 @@ name: Release
 # SHA256SUMS, and publishes a GitHub Release with the notes of the CHANGELOG section (or the tag
 # message). The Linux and Windows steps are those of tools/release-local.sh and tools/dist.sh.
 # Optional, each skipped cleanly without its secrets: macOS signing and notarization
-# (APPLE_*), the Homebrew tap update (HOMEBREW_TAP_TOKEN). packaging/README.md has the setup.
+# (APPLE_*), the Homebrew tap update (HOMEBREW_TAP_TOKEN), crates.io (CARGO_REGISTRY_TOKEN).
+# packaging/README.md has the setup.
 
 on:
   push:
@@ -113,7 +114,7 @@ jobs:
         name: Signing secrets present?
         env:
           P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
-          NOTARY: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          NOTARY: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
         run: |
           if [ -n "$P12" ]; then echo "sign=true" >> "$GITHUB_OUTPUT"; else
             echo "sign=false" >> "$GITHUB_OUTPUT"
@@ -146,15 +147,27 @@ jobs:
       - name: Notarize
         if: steps.secrets.outputs.notarize == 'true'
         env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
-          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           # A bare binary cannot be stapled: Gatekeeper fetches the ticket online.
-          ditto -c -k target/universal-apple-darwin/release/swarmy "$RUNNER_TEMP/swarmy-notarize.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/swarmy-notarize.zip" --wait \
-            --apple-id "$APPLE_NOTARY_APPLE_ID" --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_NOTARY_PASSWORD"
+          bin=target/universal-apple-darwin/release/swarmy
+          key="$RUNNER_TEMP/notary.p8"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$APPLE_NOTARY_KEY_P8" > "$key"
+          auth=(--key "$key" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID")
+          ditto -c -k "$bin" "$RUNNER_TEMP/swarmy-notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/swarmy-notarize.zip" "${auth[@]}" \
+            --wait --output-format json > "$RUNNER_TEMP/notary.json"
+          # Not left to the exit code: anything but "Accepted" fails the release, with Apple's log.
+          status=$(plutil -extract status raw -o - "$RUNNER_TEMP/notary.json")
+          if [ "$status" != Accepted ]; then
+            echo "::error::notarization ended as \"$status\""
+            xcrun notarytool log "$(plutil -extract id raw -o - "$RUNNER_TEMP/notary.json")" "${auth[@]}"
+            exit 1
+          fi
+          codesign --verify --strict --check-notarization -R=notarized --verbose=2 "$bin"
       - run: |
           tools/dist.sh docs target/universal-apple-darwin/release/swarmy
           tools/dist.sh archive universal-apple-darwin target/universal-apple-darwin/release/swarmy
@@ -248,3 +261,36 @@ jobs:
           fi
           git commit -m "swarmy $VERSION"
           git push
+
+  # After the GitHub Release, so `cargo binstall swarmy` finds the archives the moment the crate
+  # is up. A version on crates.io can never be replaced (only yanked): this runs last.
+  crates:
+    name: publish to crates.io
+    needs: [meta, release]
+    if: needs.meta.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - id: token
+        name: Token present?
+        env:
+          TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then echo "set=true" >> "$GITHUB_OUTPUT"; else
+            echo "set=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CARGO_REGISTRY_TOKEN is not set: the crate is not published to crates.io"
+          fi
+      - uses: actions/checkout@v7.0.1
+        if: steps.token.outputs.set == 'true'
+      - name: cargo publish
+        if: steps.token.outputs.set == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          if curl -fsS -A "swarmy-release (github.com/koorchik/swarmy)" \
+              "https://crates.io/api/v1/crates/swarmy/$VERSION" >/dev/null 2>&1; then
+            echo "crates.io already has swarmy $VERSION"
+            exit 0
+          fi
+          rustup toolchain install stable --profile minimal
+          cargo publish --locked
