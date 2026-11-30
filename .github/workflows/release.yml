@@ -4,7 +4,8 @@ name: Release
 # SHA256SUMS, and publishes a GitHub Release with the notes of the CHANGELOG section (or the tag
 # message). The Linux and Windows steps are those of tools/release-local.sh and tools/dist.sh.
 # Optional, each skipped cleanly without its secrets: macOS signing and notarization
-# (APPLE_*), the Homebrew tap update (HOMEBREW_TAP_TOKEN). packaging/README.md has the setup.
+# (APPLE_*), the Homebrew tap update (HOMEBREW_TAP_TOKEN), crates.io (CARGO_REGISTRY_TOKEN).
+# packaging/README.md has the setup.
 
 on:
   push:
@@ -260,3 +261,36 @@ jobs:
           fi
           git commit -m "swarmy $VERSION"
           git push
+
+  # After the GitHub Release, so `cargo binstall swarmy` finds the archives the moment the crate
+  # is up. A version on crates.io can never be replaced (only yanked): this runs last.
+  crates:
+    name: publish to crates.io
+    needs: [meta, release]
+    if: needs.meta.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - id: token
+        name: Token present?
+        env:
+          TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then echo "set=true" >> "$GITHUB_OUTPUT"; else
+            echo "set=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CARGO_REGISTRY_TOKEN is not set: the crate is not published to crates.io"
+          fi
+      - uses: actions/checkout@v7.0.1
+        if: steps.token.outputs.set == 'true'
+      - name: cargo publish
+        if: steps.token.outputs.set == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          if curl -fsS -A "swarmy-release (github.com/koorchik/swarmy)" \
+              "https://crates.io/api/v1/crates/swarmy/$VERSION" >/dev/null 2>&1; then
+            echo "crates.io already has swarmy $VERSION"
+            exit 0
+          fi
+          rustup toolchain install stable --profile minimal
+          cargo publish --locked
