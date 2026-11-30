@@ -165,14 +165,19 @@ pub fn read_meta(path: &Path) -> Option<AgentMeta> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
+/// The run of a workflow agent's transcript: the name of its dir (`list`, `list_session`).
+pub fn workflow_run_of(path: &Path) -> String {
+    path.parent()
+        .and_then(Path::file_name)
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// The record of the workflow run a workflow agent belongs to (`<session>/workflows/<run>.json`).
-/// The run is named by the transcript's directory, not by `FileKind::Workflow`: a file listed
-/// from the index (`index::source::recent_files`) does not carry its run there.
 pub fn run_record(f: &TranscriptFile) -> Option<PathBuf> {
     match &f.kind {
-        FileKind::Workflow(_) if f.harness == Harness::Claude => {
+        FileKind::Workflow(run) if f.harness == Harness::Claude && !run.is_empty() => {
             // <session>/subagents/workflows/<run>/agent-<id>.jsonl: the session dir is four up.
-            let run = f.path.parent()?.file_name()?.to_string_lossy();
             let session = f.path.ancestors().nth(4)?;
             Some(session.join("workflows").join(format!("{run}.json")))
         }

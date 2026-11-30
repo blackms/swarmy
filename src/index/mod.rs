@@ -590,6 +590,7 @@ impl Index {
 
         let mut work = Vec::new();
         let mut finished = Vec::new();
+        let mut runs = HashMap::new();
         let mut marks: Option<marks::Marks> = None;
         for f in all.iter() {
             let Ok(m) = std::fs::metadata(&f.path) else {
@@ -609,7 +610,7 @@ impl Index {
                 // the file changed since.
                 Some((_, ksize, koff, ..)) if *koff > *ksize => (0, None, 0, true),
                 Some((kino, ksize, .., unfinished)) if *kino == ino && *ksize == size => {
-                    if *unfinished && source::finished_late(f, &m) {
+                    if *unfinished && source::finished_late(f, &m, &mut runs) {
                         finished.push((f.seat.clone(), f.session_id.clone(), f.agent_id.clone()));
                     }
                     continue;

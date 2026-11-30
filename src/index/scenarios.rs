@@ -1443,6 +1443,9 @@ mod tests {
         agent("wf_live", "b");
         agent("wf_live", "c");
         agent("wf_dies", "d");
+        // A run with no record yet whose agent's meta says it finished (should Claude Code
+        // mark them one day): the meta counts as for any subagent.
+        agent("wf_marked", "e");
         let mut idx = w.index("i.sqlite");
         let prices = PriceBook::builtin();
         w.refresh(&mut idx, &[], &prices);
@@ -1452,17 +1455,22 @@ mod tests {
                 "SELECT agent_id, finished FROM agents WHERE kind = 'workflow' ORDER BY 1",
             )
         };
-        assert_eq!(finished(&idx), ["a|1", "b|0", "c|0", "d|0"]);
+        assert_eq!(finished(&idx), ["a|1", "b|0", "c|0", "d|0", "e|0"]);
         let before = counted(&idx);
 
         // A run ends, another is killed: their agents' transcripts stay as they are.
         record("wf_live", "completed");
         record("wf_dies", "killed");
+        std::fs::write(
+            session.join("subagents/workflows/wf_marked/agent-e.meta.json"),
+            r#"{"agentType":"reviewer","inWorkflowRun":true,"finished":true}"#,
+        )
+        .unwrap();
         let mut resolver = Resolver::new(vec![]);
         let live = [(w.id("work"), "s1".to_string())];
         idx.refresh_hot(&w.seats, &live, &[], &mut resolver, &prices)
             .unwrap();
-        assert_eq!(finished(&idx), ["a|1", "b|1", "c|1", "d|1"]);
+        assert_eq!(finished(&idx), ["a|1", "b|1", "c|1", "d|1", "e|1"]);
         assert_eq!(counted(&idx), before);
     }
 
@@ -1537,6 +1545,214 @@ mod tests {
         assert_eq!(finished(&again), ["0"]);
         // The interruption is no prompt of the user's.
         assert_eq!(dump(&idx, "SELECT COUNT(*) FROM prompts"), ["0"]);
+    }
+
+    /// What decides a stop is the last thing the agent did, not the last record: an owner, a
+    /// title or a turn's end after the interruption, in the same read or a later one, is no
+    /// work and keeps the agent stopped.
+    #[test]
+    fn records_that_are_no_work_after_a_stop_keep_the_agent_stopped() {
+        let w = World::new(&["work"]);
+        let (m, cwd) = ("claude-opus-4-8", "/w/shop");
+        w.append(
+            "work",
+            "s1",
+            &[assistant(
+                "r1",
+                "2026-11-10T10:00:00Z",
+                m,
+                cwd,
+                (100, 1),
+                &[],
+            )],
+        );
+        std::fs::write(
+            w.subagent("work", "s1", "a").with_extension("meta.json"),
+            r#"{"agentType":"reviewer"}"#,
+        )
+        .unwrap();
+        let add = |lines: &[String]| {
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(w.subagent("work", "s1", "a"))
+                .unwrap();
+            for l in lines {
+                writeln!(f, "{l}").unwrap();
+            }
+        };
+        let turn_end = serde_json::json!({"type": "system", "subtype": "turn_duration",
+            "timestamp": "2026-11-10T10:02:01Z", "durationMs": 60000})
+        .to_string();
+        let title = serde_json::json!({"type": "agent-name", "agentName": "reviewer"}).to_string();
+        // Work, the stop, then an owner record, all in one read.
+        add(&[
+            assistant("a-r1", "2026-11-10T10:01:00Z", m, cwd, (100, 1), &[]),
+            prompt("2026-11-10T10:02:00Z", "[Request interrupted by user]"),
+            owner("acct-1"),
+        ]);
+        let mut idx = w.index("i.sqlite");
+        let prices = PriceBook::builtin();
+        let finished = |idx: &Index| dump(idx, "SELECT finished FROM agents WHERE agent_id = 'a'");
+        w.refresh(&mut idx, &[], &prices);
+        assert_eq!(finished(&idx), ["1"]);
+        // A later read of a turn's end and a title: still stopped.
+        add(&[turn_end, title]);
+        w.refresh(&mut idx, &[], &prices);
+        assert_eq!(finished(&idx), ["1"]);
+        // The same file read from its start says the same.
+        let mut again = w.index("again.sqlite");
+        w.refresh(&mut again, &[], &prices);
+        assert_eq!(finished(&again), ["1"]);
+    }
+
+    /// Claude Code (2.1.314 on) may write `"stoppedByUser": true` into the meta of an agent it
+    /// stopped, with or without `"finished"`: the agent is finished either way, at the first
+    /// read and when the meta comes after the transcript's last line.
+    #[test]
+    fn a_meta_that_says_the_user_stopped_the_agent_finishes_it() {
+        let w = World::new(&["work"]);
+        let (m, cwd) = ("claude-opus-4-8", "/w/shop");
+        w.append(
+            "work",
+            "s1",
+            &[assistant(
+                "r1",
+                "2026-11-10T10:00:00Z",
+                m,
+                cwd,
+                (100, 1),
+                &[],
+            )],
+        );
+        let meta = |agent: &str| w.subagent("work", "s1", agent).with_extension("meta.json");
+        let line = |agent: &str| {
+            assistant(
+                &format!("{agent}-r1"),
+                "2026-11-10T10:01:00Z",
+                m,
+                cwd,
+                (100, 1),
+                &[],
+            )
+        };
+        // Stopped before the index ever saw it.
+        w.write_subagent("work", "s1", "early", &[line("early")]);
+        std::fs::write(
+            meta("early"),
+            r#"{"agentType":"reviewer","stoppedByUser":true}"#,
+        )
+        .unwrap();
+        // Read at work, stopped after its last line.
+        std::fs::write(meta("late"), r#"{"agentType":"reviewer"}"#).unwrap();
+        w.write_subagent("work", "s1", "late", &[line("late")]);
+        let mut idx = w.index("i.sqlite");
+        let prices = PriceBook::builtin();
+        let finished = |idx: &Index| {
+            dump(
+                idx,
+                "SELECT agent_id, finished FROM agents WHERE agent_id != '' ORDER BY 1",
+            )
+        };
+        w.refresh(&mut idx, &[], &prices);
+        assert_eq!(finished(&idx), ["early|1", "late|0"]);
+        std::fs::write(
+            meta("late"),
+            r#"{"agentType":"reviewer","stoppedByUser":true}"#,
+        )
+        .unwrap();
+        w.refresh(&mut idx, &[], &prices);
+        assert_eq!(finished(&idx), ["early|1", "late|1"]);
+    }
+
+    /// A full refresh of a real seat plans thousands of files and loads the whole `files` table
+    /// at once instead of looking each file up (`KNOWN_BY_PATH`): a late meta finishes its agent
+    /// there too.
+    #[test]
+    fn a_full_refresh_over_many_files_finishes_a_late_agent() {
+        let w = World::new(&["work"]);
+        let (m, cwd) = ("claude-opus-4-8", "/w/shop");
+        let n = crate::index::KNOWN_BY_PATH + 8;
+        let meta = |agent: &str| w.subagent("work", "s1", agent).with_extension("meta.json");
+        for i in 0..n {
+            let agent = format!("x{i:04}");
+            std::fs::write(meta(&agent), r#"{"agentType":"reviewer"}"#).unwrap();
+            w.write_subagent(
+                "work",
+                "s1",
+                &agent,
+                &[assistant(
+                    &format!("{agent}-r1"),
+                    "2026-11-10T10:01:00Z",
+                    m,
+                    cwd,
+                    (100, 1),
+                    &[],
+                )],
+            );
+        }
+        assert!(w.files().len() > crate::index::KNOWN_BY_PATH);
+        let mut idx = w.index("i.sqlite");
+        let prices = PriceBook::builtin();
+        w.refresh(&mut idx, &[], &prices);
+        let finished = || {
+            dump(
+                &idx,
+                "SELECT finished, COUNT(*) FROM agents WHERE agent_id != '' GROUP BY 1",
+            )
+        };
+        assert_eq!(finished(), [format!("0|{n}")]);
+        std::fs::write(meta("x0003"), r#"{"agentType":"reviewer","finished":true}"#).unwrap();
+        w.refresh(&mut idx, &[], &prices);
+        assert_eq!(
+            dump(
+                &idx,
+                "SELECT agent_id FROM agents WHERE finished = 1 AND agent_id != ''"
+            ),
+            ["x0003"]
+        );
+    }
+
+    /// A workflow agent's file listed from the index (the hot refresh's recent files) names its
+    /// run as the listing from disk does, not by the kind's tag.
+    #[test]
+    fn a_workflow_file_listed_from_the_index_names_its_run() {
+        let w = World::new(&["work"]);
+        let (m, cwd) = ("claude-opus-4-8", "/w/shop");
+        w.append(
+            "work",
+            "s1",
+            &[assistant(
+                "r1",
+                "2026-11-10T10:00:00Z",
+                m,
+                cwd,
+                (100, 1),
+                &[],
+            )],
+        );
+        let run = w
+            .subagent("work", "s1", "x")
+            .parent()
+            .unwrap()
+            .join("workflows/wf_one");
+        std::fs::create_dir_all(&run).unwrap();
+        let line = assistant("b-r1", "2026-11-10T10:01:00Z", m, cwd, (100, 1), &[]);
+        std::fs::write(run.join("agent-b.jsonl"), format!("{line}\n")).unwrap();
+        let mut idx = w.index("i.sqlite");
+        let prices = PriceBook::builtin();
+        w.refresh(&mut idx, &[], &prices);
+        let from_disk: Vec<_> = w.files().into_iter().map(|f| f.kind).collect();
+        let from_index: Vec<_> = crate::index::source::recent_files(&idx.conn, &w.seats, 0)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.kind)
+            .collect();
+        assert!(from_disk.contains(&crate::claude::files::FileKind::Workflow("wf_one".into())));
+        for kind in &from_index {
+            assert!(from_disk.contains(kind), "{kind:?} is not in {from_disk:?}");
+        }
+        assert_eq!(from_index.len(), from_disk.len());
     }
 
     #[test]

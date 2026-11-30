@@ -98,6 +98,26 @@ fn takes_over(span: Span, session: &str, held: &Held) -> bool {
     }
 }
 
+/// What a read says of how the agent's work ended, by the last thing the agent did in it:
+/// `Some(true)` when that was being stopped (`Event::Interrupted`), `Some(false)` when it worked
+/// after the stop or without one, `None` when the read holds no work (an owner, a title, a
+/// turn's end, a cost total): what the index holds then stands.
+fn stopped(events: &[Event]) -> Option<bool> {
+    events.iter().rev().find_map(|e| match e {
+        Event::Interrupted { .. } => Some(true),
+        Event::Request(_)
+        | Event::ToolResult { .. }
+        | Event::Prompt { .. }
+        | Event::AgentLaunch { .. }
+        | Event::ApiError { .. }
+        | Event::Compact { .. } => Some(false),
+        Event::Owner { .. }
+        | Event::Title { .. }
+        | Event::TurnEnd { .. }
+        | Event::CostState { .. } => None,
+    })
+}
+
 /// Marks agents finished whose transcripts did not change (`source::finished_late`). The caller
 /// counts them as changed, so the live view reads them again.
 pub(super) fn finish(conn: &mut rusqlite::Connection, agents: &[AgentOf]) -> anyhow::Result<()> {
@@ -256,10 +276,7 @@ pub(super) fn write_file(
     let mut count_tools = tx.prepare_cached(
         "UPDATE requests SET tools = (SELECT COUNT(*) FROM tool_calls WHERE msg_id = ?1) WHERE msg_id = ?1",
     )?;
-    // What the read says of the agent's end: stopped when the interruption is the last thing in
-    // it, nothing when it holds no event at all (what the index has then stands).
-    let stopped = matches!(chunk.events.last(), Some(Event::Interrupted { .. }));
-    let quiet = chunk.events.is_empty();
+    let stopped = stopped(&chunk.events);
     for ev in chunk.events {
         match ev {
             Event::Owner { account: owner_id } => {
@@ -523,10 +540,10 @@ pub(super) fn write_file(
             meta.spawn_depth.map(|d| d as i64).or(if main { Some(0) } else { None }),
             meta.model,
             meta.effort,
-            (meta.finished || main || stopped) as i64,
+            (meta.ended() || main || stopped == Some(true)) as i64,
             agg.first_ts,
             agg.last_ts,
-            quiet,
+            stopped.is_none(),
         ])?;
     tx.prepare_cached("INSERT INTO files(path, seat, session_id, agent_id, kind, ino, size, mtime, offset, last_ts, account_uuid)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
