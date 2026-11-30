@@ -128,7 +128,7 @@ platform, with the man page and shell completions. `SHA256SUMS` covers every fil
 
 **One line, Linux or macOS**: the script picks the archive for your machine, checks it against
 `SHA256SUMS` and puts the binary in `~/.local/bin` (no sudo, no profile edits; read it first:
-[`install.sh`](install.sh)). `SWARMY_VERSION=0.2.9` pins a version, `SWARMY_INSTALL_DIR` changes
+[`install.sh`](install.sh)). `SWARMY_VERSION=0.2.10` pins a version, `SWARMY_INSTALL_DIR` changes
 the directory.
 
 ```sh
@@ -138,7 +138,7 @@ curl -fsSL https://raw.githubusercontent.com/koorchik/swarmy/main/install.sh | s
 **Linux by hand** (any distribution, x86_64 or ARM):
 
 ```sh
-V=0.2.9 T=x86_64-unknown-linux-musl     # other targets in the table below
+V=0.2.10 T=x86_64-unknown-linux-musl     # other targets in the table below
 curl -fLO https://github.com/koorchik/swarmy/releases/download/v$V/swarmy-$V-$T.tar.gz
 tar xzf swarmy-$V-$T.tar.gz && install -m 755 swarmy-$V-$T/swarmy ~/.local/bin/
 ```
@@ -155,8 +155,8 @@ new. The `.deb` and `.rpm` packages wrap the same binary and are installed by ha
 `armhf` `.deb` carries the ARMv6 build, which runs on every 32-bit Raspberry Pi):
 
 ```sh
-sudo apt install ./swarmy_0.2.9-1_amd64.deb       # Debian, Ubuntu, Raspberry Pi OS
-sudo dnf install ./swarmy-0.2.9-1.x86_64.rpm      # Fedora, RHEL, openSUSE
+sudo apt install ./swarmy_0.2.10-1_amd64.deb       # Debian, Ubuntu, Raspberry Pi OS
+sudo dnf install ./swarmy-0.2.10-1.x86_64.rpm      # Fedora, RHEL, openSUSE
 ```
 
 **macOS** (one universal binary for Apple silicon and Intel), with Homebrew:
